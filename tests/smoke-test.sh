@@ -43,13 +43,24 @@ http_get() {
   exec 3<&-
 }
 wait_for_http() {
-  local port="$1"
+  local port="$1" path="${2:-/}"
   for _ in $(seq 1 30); do
-    if http_get "$port" / 2>/dev/null | grep -q '^HTTP/1.[01] 200'; then return 0; fi
+    if http_get "$port" "$path" 2>/dev/null | grep -q '^HTTP/1.[01] 200'; then return 0; fi
     sleep 1
   done
-  echo "nginx did not serve requests on port $port" >&2
+  echo "nginx did not answer 200 for $path on port $port" >&2
+  dump_diagnostics
   return 1
+}
+dump_diagnostics() {
+  {
+    echo '--- systemctl status ---'
+    systemctl status "$SERVICE" --no-pager 2>&1 | head -20
+    echo '--- journal ---'
+    journalctl -u "$SERVICE" --no-pager -n 30 2>&1
+    echo '--- error log ---'
+    tail -20 "$LOG_DIR/error.log" 2>&1
+  } >&2
 }
 
 wait_for_http "$HTTP_PORT"
@@ -77,7 +88,7 @@ server {
 }
 EOF
 systemctl reload "$SERVICE"
-wait_for_http "$EXTRA_PORT"
+wait_for_http "$EXTRA_PORT" /ci
 http_get "$EXTRA_PORT" /ci | grep -Fq 'ci-ok'
 
 # A broken configuration must be rejected by the gate that ExecReload runs
@@ -118,7 +129,7 @@ for attempt in $(seq 1 30); do
   tls_response="$(printf 'GET / HTTP/1.0\r\nHost: localhost\r\n\r\n' \
     | timeout 10 openssl s_client -connect "127.0.0.1:$TLS_PORT" -quiet 2>/dev/null || true)"
   if grep -Fq 'Welcome to nginx' <<<"$tls_response"; then break; fi
-  [[ "$attempt" -lt 30 ]] || { echo 'TLS endpoint never served the site' >&2; exit 1; }
+  [[ "$attempt" -lt 30 ]] || { echo 'TLS endpoint never served the site' >&2; dump_diagnostics; exit 1; }
   sleep 1
 done
 
