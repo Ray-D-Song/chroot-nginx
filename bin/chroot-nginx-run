@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOTFS=''
+CONF_DIR=''
+CERTS_DIR=''
+WWW_DIR=''
+LOG_DIR=''
+MODE='serve'
+ORIGINAL_ARGS=("$@")
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --rootfs|--conf-dir|--certs-dir|--www-dir|--log-dir)
+      key="$1"; shift; [[ $# -gt 0 ]] || { echo "missing value for $key" >&2; exit 2; }
+      case "$key" in
+        --rootfs) ROOTFS="$1" ;;
+        --conf-dir) CONF_DIR="$1" ;;
+        --certs-dir) CERTS_DIR="$1" ;;
+        --www-dir) WWW_DIR="$1" ;;
+        --log-dir) LOG_DIR="$1" ;;
+      esac
+      shift ;;
+    --test) MODE='test'; shift ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+[[ $EUID -eq 0 ]] || { echo 'chroot-nginx-run must be run by root' >&2; exit 1; }
+[[ -x "$ROOTFS/usr/sbin/nginx" ]] || { echo 'rootfs does not contain nginx' >&2; exit 1; }
+for dir in "$CONF_DIR" "$CERTS_DIR" "$WWW_DIR" "$LOG_DIR"; do
+  [[ -d "$dir" ]] || { echo "directory does not exist: $dir" >&2; exit 1; }
+done
+
+# systemd gives each Exec* command of a unit with MountFlags=private its own
+# mount namespace, so a reload test cannot see the mounts the running master
+# uses and has to recreate them. Redoing them in a throwaway namespace also
+# keeps a manual `--test` from leaking mounts into the host.
+if [[ "$MODE" == test && -z "${CHROOT_NGINX_TEST_NS:-}" ]] && command -v unshare >/dev/null 2>&1; then
+  export CHROOT_NGINX_TEST_NS=1
+  exec unshare --mount -- "$0" "${ORIGINAL_ARGS[@]}"
+fi
+
+unmount_all() {
+  umount "$ROOTFS/var/log/nginx" 2>/dev/null || true
+  umount "$ROOTFS/var/www/html" 2>/dev/null || true
+  umount "$ROOTFS/etc/nginx/certs" 2>/dev/null || true
+  umount "$ROOTFS/etc/nginx/conf.d" 2>/dev/null || true
+}
+
+if [[ "$MODE" == test ]]; then
+  if [[ -n "${CHROOT_NGINX_TEST_NS:-}" ]]; then
+    mount --make-rprivate / 2>/dev/null || true
+  else
+    trap unmount_all EXIT
+  fi
+fi
+
+mkdir -p "$ROOTFS/etc/nginx/conf.d" "$ROOTFS/etc/nginx/certs" "$ROOTFS/var/www/html" "$ROOTFS/var/log/nginx"
+mount --bind "$CONF_DIR" "$ROOTFS/etc/nginx/conf.d"
+mount --bind "$CERTS_DIR" "$ROOTFS/etc/nginx/certs"
+mount --bind "$WWW_DIR" "$ROOTFS/var/www/html"
+mount --bind "$LOG_DIR" "$ROOTFS/var/log/nginx"
+
+if [[ "$MODE" == test ]]; then
+  chroot "$ROOTFS" /usr/sbin/nginx -t
+  exit 0
+fi
+
+# The master keeps root so it can bind 80/443 on kernels without ambient
+# capabilities; nginx.conf drops the workers to the unprivileged runtime user.
+exec chroot "$ROOTFS" /usr/sbin/nginx -g 'daemon off;'

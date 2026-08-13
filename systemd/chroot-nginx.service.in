@@ -1,0 +1,20 @@
+[Unit]
+Description=chroot-nginx nginx
+After=network.target local-fs.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+MountFlags=private
+ExecStart=@PREFIX@/bin/chroot-nginx-run --rootfs @PREFIX@/rootfs --conf-dir @CONF_DIR@ --certs-dir @CERTS_DIR@ --www-dir @WWW_DIR@ --log-dir @LOG_DIR@
+ExecReload=/bin/sh -c '@PREFIX@/bin/chroot-nginx-run --test --rootfs @PREFIX@/rootfs --conf-dir @CONF_DIR@ --certs-dir @CERTS_DIR@ --www-dir @WWW_DIR@ --log-dir @LOG_DIR@ && /bin/kill -HUP $MAINPID'
+KillSignal=SIGQUIT
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
