@@ -32,6 +32,10 @@ PACKAGE_DIR="$(find "$WORK_DIR" -mindepth 1 -maxdepth 1 -type d -print -quit)"
 "$PACKAGE_DIR/install.sh" --prefix "$PREFIX" --conf-dir "$CONF_DIR" --certs-dir "$CERTS_DIR" \
   --www-dir "$WWW_DIR" --log-dir "$LOG_DIR" --service-name "$SERVICE" --http-port "$HTTP_PORT"
 systemctl is-active --quiet "$SERVICE"
+grep -Fxq 'worker_shutdown_timeout 3s;' "$PREFIX/rootfs/etc/nginx/nginx.conf" || {
+  echo 'nginx graceful shutdown timeout is not 3 seconds' >&2
+  exit 1
+}
 
 # The rootfs carries no HTTP client, so speak HTTP over bash's own socket
 # redirection instead of depending on curl being present on the host.

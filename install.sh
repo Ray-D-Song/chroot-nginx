@@ -99,6 +99,7 @@ cat > "$PREFIX/rootfs/etc/nginx/nginx.conf" <<EOF
 # rewritten on every install; put site configuration in $CONF_DIR instead.
 user  $WORKER_USER;
 worker_processes  auto;
+worker_shutdown_timeout 3s;
 
 error_log  /var/log/nginx/error.log notice;
 pid        /run/nginx.pid;
