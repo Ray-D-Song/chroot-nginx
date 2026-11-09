@@ -1,6 +1,7 @@
 [Unit]
 Description=chroot-nginx nginx
 After=network.target local-fs.target
+RequiresMountsFor=@PREFIX@ @CONF_DIR@ @CERTS_DIR@ @WWW_DIR@ @LOG_DIR@
 
 [Service]
 Type=simple

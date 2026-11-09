@@ -14,16 +14,53 @@ HTTP_PORT="$(( 20000 + RANDOM % 10000 ))"
 EXTRA_PORT="$(( 30000 + RANDOM % 10000 ))"
 TLS_PORT="$(( 40000 + RANDOM % 10000 ))"
 PACKAGE_DIR=''
+if [[ "${CHROOT_TEST_LAYOUT:-legacy}" == home ]]; then
+  [[ "$TEST_ID" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo "invalid home test id" >&2; exit 2; }
+  TEST_HOME="/home/chroot-nginx-test-$TEST_ID"
+  [[ ! -e "$TEST_HOME" ]] || { echo "home test directory already exists" >&2; exit 1; }
+  install -d -o root -g root -m 0755 "$TEST_HOME"
+  PREFIX="$TEST_HOME/runtime"
+  CONF_DIR="$TEST_HOME/conf/conf.d"
+  CERTS_DIR="$TEST_HOME/conf/certs"
+  WWW_DIR="$TEST_HOME/data/www"
+  LOG_DIR="$TEST_HOME/logs"
+  source "$(dirname "${BASH_SOURCE[0]}")/../install-layout.sh"
+  layout_component=nginx
+  if layout_selinux_enabled; then
+    layout_rule "$TEST_HOME" usr_t
+    restorecon -F "$TEST_HOME"
+  else
+    status=$?
+    [[ "$status" == 1 ]] || exit "$status"
+  fi
+fi
 
 uninstall() {
   "$PACKAGE_DIR/uninstall.sh" --prefix "$PREFIX" --conf-dir "$CONF_DIR" --certs-dir "$CERTS_DIR" \
     --www-dir "$WWW_DIR" --log-dir "$LOG_DIR" --service-name "$SERVICE" "$@"
 }
+cleanup_home_fixture() {
+  [[ -n "${TEST_HOME:-}" ]] || return 0
+  systemctl stop "$SERVICE" 2>/dev/null || true
+  systemctl disable "$SERVICE" 2>/dev/null || true
+  rm -rf -- "$TEST_HOME"
+  if command -v semanage >/dev/null 2>&1; then
+    local rules pattern remainder
+    rules="$(semanage fcontext -l -C 2>/dev/null || true)"
+    while read -r pattern remainder; do
+      [[ "$pattern" != "$TEST_HOME"* ]] || semanage fcontext -d "$pattern" || true
+    done <<< "$rules"
+  fi
+}
+
 cleanup() {
+  if [[ -n "${TEST_HOME:-}" ]]; then
+    echo "Cleaning isolated home fixture: $TEST_HOME"
+  fi
   if [[ -n "$PACKAGE_DIR" && -x "$PACKAGE_DIR/uninstall.sh" ]]; then uninstall --purge-data || true; fi
   rm -rf "$PREFIX" "$LOG_DIR" "$(dirname "$CONF_DIR")" "$(dirname "$WWW_DIR")" "$WORK_DIR"
 }
-trap cleanup EXIT
+trap 'status=$?; cleanup; cleanup_home_fixture; exit "$status"' EXIT
 
 [[ $EUID -eq 0 ]] || { echo 'smoke test requires root' >&2; exit 1; }
 tar -xzf "$BUNDLE" -C "$WORK_DIR"

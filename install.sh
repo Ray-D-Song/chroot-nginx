@@ -51,6 +51,9 @@ for path in "$PREFIX" "$CONF_DIR" "$CERTS_DIR" "$WWW_DIR" "$LOG_DIR"; do
 done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/install-layout.sh"
+layout_component=nginx
+layout_prepare
 SOURCE_ROOTFS="$SCRIPT_DIR/rootfs"
 [[ -x "$SOURCE_ROOTFS/usr/sbin/nginx" ]] || { echo "rootfs is missing from $SOURCE_ROOTFS" >&2; exit 1; }
 
@@ -87,6 +90,7 @@ if [[ -d "$PREFIX/rootfs" ]]; then rm -rf "$PREFIX/rootfs"; fi
 mv "$new_rootfs" "$PREFIX/rootfs"
 install -D -m 0755 "$SCRIPT_DIR/bin/chroot-nginx-run" "$PREFIX/bin/chroot-nginx-run"
 ensure_chroot_identity "$PREFIX/rootfs"
+layout_apply
 # nginx resolves the `user` directive through getpwnam inside the chroot, so use
 # whatever name carries the runtime uid there rather than assuming it is ours.
 WORKER_USER="$(awk -F: -v uid="$RUN_UID" '$3 == uid { print $1; exit }' "$PREFIX/rootfs/etc/passwd")"
@@ -172,7 +176,9 @@ fi
 sed -e "s|@PREFIX@|$PREFIX|g" -e "s|@CONF_DIR@|$CONF_DIR|g" -e "s|@CERTS_DIR@|$CERTS_DIR|g" \
   -e "s|@WWW_DIR@|$WWW_DIR|g" -e "s|@LOG_DIR@|$LOG_DIR|g" \
   "$SCRIPT_DIR/systemd/chroot-nginx.service.in" > "/etc/systemd/system/$SERVICE_NAME.service"
+layout_finish
 systemctl daemon-reload
+layout_check_service
 systemctl enable "$SERVICE_NAME"
 systemctl start "$SERVICE_NAME"
 echo "Installed $SERVICE_NAME. Check: systemctl status $SERVICE_NAME"

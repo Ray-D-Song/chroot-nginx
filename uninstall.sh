@@ -27,18 +27,28 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ $EUID -eq 0 ]] || { echo 'run uninstall.sh with sudo or as root' >&2; exit 1; }
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/install-layout.sh"
+layout_component=nginx
+layout_check_paths
+layout_check_mounts
+if [[ -e "$(layout_record_path)" || -L "$(layout_record_path)" ]]; then
+  layout_validate_uninstall
+else
 [[ "$PREFIX" == /opt/* && "$PREFIX" != /opt ]] || { echo 'refusing unsafe prefix' >&2; exit 2; }
 [[ "$CONF_DIR" == /etc/* && "$CONF_DIR" != /etc ]] || { echo 'refusing unsafe configuration directory' >&2; exit 2; }
 [[ "$CERTS_DIR" == /etc/* && "$CERTS_DIR" != /etc ]] || { echo 'refusing unsafe certificate directory' >&2; exit 2; }
 [[ "$WWW_DIR" == /var/lib/* && "$WWW_DIR" != /var/lib ]] || { echo 'refusing unsafe content directory' >&2; exit 2; }
 [[ "$LOG_DIR" == /var/log/* && "$LOG_DIR" != /var/log ]] || { echo 'refusing unsafe log directory' >&2; exit 2; }
 
+fi
 systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
 rm -f "/etc/systemd/system/$SERVICE_NAME.service"
 systemctl daemon-reload
 rm -rf "$PREFIX"
 if [[ "$PURGE_DATA" == true ]]; then
   rm -rf "$CONF_DIR" "$CERTS_DIR" "$WWW_DIR" "$LOG_DIR"
+  rm -f -- "$(layout_record_path)"
   echo "Removed service, rootfs, configuration, certificates, content, and logs."
 else
   echo "Removed service and rootfs. Configuration, certificates, content, and logs were retained for a future reinstall."
