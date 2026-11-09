@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask "$(printf '%04o' "$(( $(umask) | 0022 ))")"
 
 PREFIX=/opt/chroot-nginx
 CONF_DIR=/etc/chroot-nginx/conf.d
